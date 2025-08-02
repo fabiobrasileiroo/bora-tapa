@@ -1,0 +1,297 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id          String   @id @default(cuid())
+  sasiToken   String   @unique // Token único do SASI para identificar o usuário
+  name        String?
+  email       String?
+  phone       String?
+  address     String?
+  role        Role     @default(CITIZEN)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Gamificação
+  totalPoints    Int @default(0)
+  level          Int @default(1)
+  currentStreak  Int @default(0)
+  maxStreak      Int @default(0)
+  lastActivity   DateTime?
+
+  // Relacionamentos
+  denuncias      Denuncia[]
+  comments       Comment[]
+  notifications  Notification[]
+  userAchievements UserAchievement[]
+  pointHistory   PointHistory[]
+
+  @@map("users")
+}
+
+model Denuncia {
+  id            String         @id @default(cuid())
+  userId        String
+  categoria     String
+  subcategoria  String
+  titulo        String?
+  descricao     String         @db.Text
+  endereco      String?
+  latitude      Float?
+  longitude     Float?
+  prioridade    Priority       @default(MEDIA)
+  status        Status         @default(PENDENTE)
+  responsavel   String?
+  tempoResposta Int?           // em horas
+  avaliacao     Int?           // 1-5 estrelas
+  pointsAwarded Int            @default(0) // Pontos dados por esta denúncia
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  resolvedAt    DateTime?
+
+  // Relacionamentos
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  photos        Photo[]
+  comments      Comment[]
+  statusHistory StatusHistory[]
+
+  @@map("denuncias")
+}
+
+model Photo {
+  id          String   @id @default(cuid())
+  denunciaId  String
+  filename    String
+  originalName String
+  mimeType    String
+  size        Int
+  url         String
+  createdAt   DateTime @default(now())
+
+  // Relacionamentos
+  denuncia    Denuncia @relation(fields: [denunciaId], references: [id], onDelete: Cascade)
+
+  @@map("photos")
+}
+
+model Comment {
+  id          String   @id @default(cuid())
+  denunciaId  String
+  userId      String
+  content     String   @db.Text
+  isInternal  Boolean  @default(false) // true para comentários da equipe técnica
+  createdAt   DateTime @default(now())
+
+  // Relacionamentos
+  denuncia    Denuncia @relation(fields: [denunciaId], references: [id], onDelete: Cascade)
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("comments")
+}
+
+model StatusHistory {
+  id          String   @id @default(cuid())
+  denunciaId  String
+  oldStatus   Status?
+  newStatus   Status
+  reason      String?
+  changedBy   String?  // ID do usuário que fez a mudança
+  createdAt   DateTime @default(now())
+
+  // Relacionamentos
+  denuncia    Denuncia @relation(fields: [denunciaId], references: [id], onDelete: Cascade)
+
+  @@map("status_history")
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  type      NotificationType
+  title     String
+  message   String           @db.Text
+  isRead    Boolean          @default(false)
+  data      Json?            // dados extras (ex: denunciaId)
+  createdAt DateTime         @default(now())
+
+  // Relacionamentos
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notifications")
+}
+
+// GAMIFICAÇÃO
+model Achievement {
+  id          String @id @default(cuid())
+  key         String @unique
+  name        String
+  description String @db.Text
+  icon        String
+  category    AchievementCategory
+  points      Int
+  requirement Json // Critérios para conquistar
+  isActive    Boolean @default(true)
+  rarity      AchievementRarity @default(COMMON)
+  createdAt   DateTime @default(now())
+
+  // Relacionamentos
+  userAchievements UserAchievement[]
+
+  @@map("achievements")
+}
+
+model UserAchievement {
+  id            String   @id @default(cuid())
+  userId        String
+  achievementId String
+  unlockedAt    DateTime @default(now())
+  progress      Int      @default(100) // Progresso em %
+
+  // Relacionamentos
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  achievement   Achievement @relation(fields: [achievementId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, achievementId])
+  @@map("user_achievements")
+}
+
+model PointHistory {
+  id          String      @id @default(cuid())
+  userId      String
+  points      Int
+  action      PointAction
+  description String
+  relatedId   String?     // ID da denúncia, comentário, etc.
+  createdAt   DateTime    @default(now())
+
+  // Relacionamentos
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("point_history")
+}
+
+model Leaderboard {
+  id        String   @id @default(cuid())
+  userId    String
+  period    LeaderboardPeriod
+  points    Int
+  position  Int
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, period])
+  @@map("leaderboard")
+}
+
+model Category {
+  id           String @id @default(cuid())
+  key          String @unique
+  name         String
+  icon         String
+  description  String?
+  isActive     Boolean @default(true)
+  subcategories Subcategory[]
+
+  @@map("categories")
+}
+
+model Subcategory {
+  id          String   @id @default(cuid())
+  categoryId  String
+  key         String   @unique
+  name        String
+  icon        String
+  description String?
+  isActive    Boolean  @default(true)
+
+  // Relacionamentos
+  category    Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@map("subcategories")
+}
+
+model SystemConfig {
+  id    String @id @default(cuid())
+  key   String @unique
+  value String @db.Text
+  description String?
+  updatedAt DateTime @updatedAt
+
+  @@map("system_config")
+}
+
+// Enums
+enum Role {
+  CITIZEN
+  ADMIN
+  MODERATOR
+  TECHNICAL
+}
+
+enum Status {
+  PENDENTE
+  EM_ANALISE
+  EM_ANDAMENTO
+  RESOLVIDO
+  REJEITADO
+  CANCELADO
+}
+
+enum Priority {
+  BAIXA
+  MEDIA
+  ALTA
+  CRITICA
+}
+
+enum NotificationType {
+  STATUS_UPDATE
+  NEW_COMMENT
+  SYSTEM_ALERT
+  REMINDER
+  ACHIEVEMENT_UNLOCKED
+  LEVEL_UP
+  LEADERBOARD_UPDATE
+}
+
+enum AchievementCategory {
+  DENUNCIAS
+  ENGAGEMENT
+  QUALITY
+  STREAK
+  SPECIAL
+}
+
+enum AchievementRarity {
+  COMMON
+  RARE
+  EPIC
+  LEGENDARY
+}
+
+enum PointAction {
+  DENUNCIA_CREATED
+  DENUNCIA_RESOLVED
+  PHOTO_UPLOADED
+  COMMENT_ADDED
+  STREAK_BONUS
+  QUALITY_BONUS
+  FIRST_DENUNCIA
+  ACHIEVEMENT_UNLOCKED
+}
+
+enum LeaderboardPeriod {
+  WEEKLY
+  MONTHLY
+  ALL_TIME
+}
